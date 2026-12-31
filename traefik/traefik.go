@@ -111,8 +111,14 @@ func (mesh *Mesh) ApplyOperation(ctx context.Context, opReq adapter.OperationReq
 	switch opReq.OperationName {
 	case internalconfig.TraefikMeshOperation:
 		go func(hh *Mesh, ee *meshes.EventsResponse) {
-			version := string(operations[opReq.OperationName].Versions[0])
-			stat, err := hh.installTraefikMesh(opReq.IsDeleteOperation, version, opReq.Namespace, kubeconfigs)
+			stat := status.Installing
+			if opReq.IsDeleteOperation {
+				stat = status.Removing
+			}
+			version, err := traefikVersion(operations)
+			if err == nil {
+				stat, err = hh.installTraefikMesh(opReq.IsDeleteOperation, version, opReq.Namespace, kubeconfigs)
+			}
 			if err != nil {
 				summary := fmt.Sprintf("Error while %s Traefik service mesh", stat)
 				hh.streamErr(summary, ee, err)
@@ -228,6 +234,17 @@ func (mesh *Mesh) ProcessOAM(ctx context.Context, oamReq adapter.OAMRequest) (st
 	}
 
 	return msg1 + "\n" + msg2, nil
+}
+
+// traefikVersion returns the Traefik Mesh version to install. The list is empty,
+// or holds only the blank entries getLatestReleaseNames starts with, when the
+// adapter could not read the releases from GitHub at startup.
+func traefikVersion(operations adapter.Operations) (string, error) {
+	op := operations[internalconfig.TraefikMeshOperation]
+	if op == nil || len(op.Versions) == 0 || op.Versions[0] == "" {
+		return "", ErrFetchTraefikVersions()
+	}
+	return string(op.Versions[0]), nil
 }
 
 func (mesh *Mesh) streamErr(summary string, e *meshes.EventsResponse, err error) {
